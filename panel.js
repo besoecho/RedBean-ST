@@ -1,0 +1,84 @@
+export function makePanel() {
+    const host=document.createElement('div');
+    host.id='redbean-reader';
+    document.body.append(host);
+    const root=host.attachShadow({mode:'open'});
+    root.innerHTML=`
+    <style>
+    :host{all:initial}*{box-sizing:border-box} [hidden]{display:none!important}
+    dialog{--ink:#283f48;--muted:#536e78;--line:#dae7e9;--accent:#216860;color:var(--ink);
+        font:15px/1.55 system-ui,sans-serif;background:#fbfdfd;border:1px solid #fff;border-radius:22px;
+        width:min(450px,95vw);max-width:96vw;max-height:92dvh;padding:0;box-shadow:0 15px 65px #10263235;color-scheme:light}
+    dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#10293766}
+    header,footer{padding:15px 18px;flex:none}
+    header{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(120deg,#e2f2f2,#faf9f5);border-bottom:1px solid var(--line)}
+    strong{font-size:19px;letter-spacing:1px}small{display:block;font-size:13px;color:var(--muted)}
+    main{padding:0 17px 12px;overflow:auto;overscroll-behavior:contain;min-height:0}
+    h3{font-size:16px;margin:17px 0 3px}p{margin:4px 0 10px;font-size:13px;color:var(--muted)}
+    #time{float:right;font-size:12px;font-weight:400;padding-top:3px;color:var(--muted)}
+    button,summary,label{cursor:pointer;touch-action:manipulation}
+    button{background:#eef4f4;border:0;color:var(--ink);font:inherit;font-weight:600;border-radius:12px;min-height:42px;padding:8px 12px}
+    button:disabled{opacity:.45;cursor:default}
+    #close{font:24px/1 system-ui;border-radius:50%;width:42px;background:#fff9}
+    footer{border-top:1px solid var(--line);padding-bottom:max(14px,env(safe-area-inset-bottom))}
+    .actions{display:flex;gap:8px}.actions button{flex:1}#share{flex:1.6;background:var(--accent);color:white}
+    .row{display:flex;align-items:flex-start;border:1px solid var(--line);background:white;border-radius:13px;margin:7px 0;overflow:hidden}
+    .row:has(:checked){border-color:#b3d6d4}
+    .row label{padding:13px 10px 14px 12px;display:flex}
+    input[type=checkbox]{width:19px;height:19px;margin:0;accent-color:var(--accent);flex:none}
+    .row details{flex:1;min-width:0;padding:0 10px 0 0}
+    summary{font-weight:600;font-size:14px;padding:11px 0;overflow-wrap:anywhere}
+    summary span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:400;color:var(--muted);font-size:13px;margin-top:4px}
+    details[open] summary span{display:none}pre{font:14px/1.7 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
+    #settings{border-bottom:1px solid var(--line);margin-top:3px}#settings>summary{color:var(--accent)}
+    #settings label{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:14px;margin:8px 0}
+    input:not([type=checkbox]){background:#fff;color:var(--ink);padding:10px;display:block;width:100%;font-size:16px;border:1px solid #bfd3d5;border-radius:10px}
+    #status{font-size:13px;color:#864f38;overflow-wrap:anywhere}#status:not(:empty){margin-bottom:10px}
+    #empty{padding:5px 0}#empty p{font-size:14px}
+    </style>
+    <dialog aria-labelledby="brand">
+      <header><div><strong id="brand">🫘 红豆追剧</strong><small id="count"></small></div><button id="close" aria-label="关闭" autofocus>×</button></header>
+      <main id="main">
+        <details id="settings"><summary>上传设置</summary>
+          <label>服务器站点<input type="url" autocomplete="off" id="site" placeholder="https://read.example.org"></label>
+          <label>上传密钥<input type="password" id="token" autocomplete="off" placeholder="仅用于发送剧情"></label>
+          <label><input type="checkbox" id="quick">在当前对话开启一键分享</label>
+          <p>开启后，点 🫘 就上传本轮全部匹配楼层、最新回复及已勾选条目的新内容。新条目默认不选。在扩展设置里可以重新预览。</p>
+          <div class="actions"><button id="forget">清除连接</button><button id="apply">应用设置</button></div>
+          <p>连接信息只在本页内存里保存，刷新后清除。</p>
+        </details>
+        <section id="empty"><h3>先生成一条新回复</h3>
+          <p>请使用聊天补全模式。等正常回复完成，再点输入框旁的 🫘。刷新、切换对话或修改楼层后，需要重新生成一轮。</p>
+          <p>生成时只在本机核对，不会自动上传。</p></section>
+        <section id="content">
+          <h3>前情与总结 <span id="time"></span></h3><p id="ninfo"></p><div id="notes"></div>
+          <h3>本轮剧情</h3><p id="hinfo"></p><div id="history"></div>
+          <p>点开可查看全文。只分享勾选的正文与发言人，不附带预设、角色卡、图片或系统提示。正文里已有的状态栏等文字可能保留。</p>
+        </section>
+      </main>
+      <footer><div role="status" id="status"></div><div class="actions"><button id="save">存到本机</button><button id="share">分享给红豆</button></div></footer>
+    </dialog>`;
+    const el=id=>root.getElementById(id);
+    const dialog=root.querySelector('dialog');
+    el('close').onclick=()=>dialog.close();
+    function purge() {
+        for (const id of ['notes','history','status','time']) el(id).replaceChildren();
+        el('token').value='';
+    }
+    function row(group,title,text,on,change) {
+        const box=document.createElement('div'); box.className='row';
+        const label=document.createElement('label');
+        const input=document.createElement('input'); input.type='checkbox'; input.checked=on;
+        input.setAttribute('aria-label',title); input.onchange=()=>change(input.checked); label.append(input);
+        const detail=document.createElement('details'),summary=document.createElement('summary');
+        const snippet=document.createElement('span'); snippet.textContent=text.slice(0,115);
+        summary.textContent=title; summary.append(snippet); detail.append(summary);
+        detail.ontoggle=()=>{
+            if (detail.open && !detail.querySelector('pre')) {
+                const pre=document.createElement('pre'); pre.textContent=text; detail.append(pre);
+            }
+        };
+        box.append(label,detail);el(group).append(box);
+    }
+    return {dialog,el,purge,row};
+}

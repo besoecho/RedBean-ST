@@ -1,0 +1,10 @@
+{
+  "display_name": "红豆追剧 🫘",
+  "loading_order": 120,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "generate_interceptor": "redbeanReadTurnV1",
+  "author": "RedBean",
+  "version": "0.1.1"
+}

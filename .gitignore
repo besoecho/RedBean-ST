@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.zip
+*.bundle
+redbean-*.json
+.DS_Store
