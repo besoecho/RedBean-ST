@@ -29,12 +29,19 @@ function deletionOnly(a,b) {
     }
     return true;
 }
+// Verify a date label against the original scene. Never accept arbitrary replacement text.
+function dateOnlyVariant(raw,filtered) {
+    if (!filtered.includes('[场景时间 ')) return false;
+    const dated = str(raw).replace(/<scene>\s*(?:日期|时间|开始时间)[｜|：:]\s*([^<>\r\n]+)[\s\S]*?<\/scene>/gi,
+        (_,date)=>'[场景时间 '+date.trim()+']');
+    return dated!==str(raw) && deletionOnly(norm(dated),filtered);
+}
 export function candidates(chat, type, core = []) {
     const variants = new Map();
     for (const m of core) {
         if (!visible(m) || !str(m.original_mes)) continue;
         const orig = norm(m.original_mes), filtered = norm(m.mes);
-        if (orig !== filtered && deletionOnly(orig,filtered)) variants.set(role(m)+orig,str(m.mes));
+        if (orig !== filtered && (deletionOnly(orig,filtered) || dateOnlyVariant(m.original_mes,filtered))) variants.set(role(m)+orig,str(m.mes));
     }
     const rows=[];
     for (let i=0;i<chat.length;i++) {

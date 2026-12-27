@@ -51,3 +51,16 @@ test('非流式首个候选编号在渲染后才补 0',()=>{
     c.chat.at(-1).swipe_id=0;
     assert.equal(valid(c,s),true);
 });
+test('日期保留且仅恢复来自核对过的正文',()=>{
+ const orig='<scene>\n日期｜2000年1月1日 · 00:00\n地点｜测试\n</scene>\nTEST_BODY\n<heart>HIDDEN</heart>';
+ const text='[场景时间 2000年1月1日 · 00:00]\nTEST_BODY';
+ const chat=[{mes:orig}];
+ function go(t,req) {
+  const rows=candidates(chat,'normal',[{original_mes:orig,mes:t}]);
+  return match({chat},rows,[],req?[{role:'assistant',content:t}]:[]).history.map(m=>m.text);
+ }
+ assert.deepEqual(go(text,true),[text]);
+ assert.deepEqual(go(text,false),[]);
+ assert.deepEqual(go(text+'EXTRA_INJECTION',true),[]);
+ assert.deepEqual(go(text.replace('2000','3099'),true),[]);
+});
