@@ -15,7 +15,17 @@ export function makePanel() {
     strong{font-size:19px;letter-spacing:1px}small{display:block;font-size:13px;color:var(--muted)}
     main{padding:0 17px 12px;overflow:auto;overscroll-behavior:contain;min-height:0}
     h3{font-size:16px;margin:17px 0 3px}p{margin:4px 0 10px;font-size:13px;color:var(--muted)}
-    #time{float:right;font-size:12px;font-weight:400;padding-top:3px;color:var(--muted)}
+    #time{padding-top:12px;font-size:12px}
+    .section{margin-top:10px}
+    .section>summary{display:flex;align-items:center;gap:9px;padding:13px;background:#eaf4f3;border-radius:13px;color:var(--accent);font-size:15px}
+    .section>summary::-webkit-details-marker{display:none}
+    .section>summary::before{content:"";width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:rotate(-45deg);margin-right:3px}
+    .section[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
+    .section>summary small{margin-left:auto;color:var(--accent);font-weight:500}
+    .section[open]>summary{position:sticky;top:0;z-index:1}
+    .section>p{margin:8px 3px}
+    .hint{margin-top:12px}
+    .row details[open]>summary span{display:none}
     button,summary,label{cursor:pointer;touch-action:manipulation}
     button{background:#eef4f4;border:0;color:var(--ink);font:inherit;font-weight:600;border-radius:12px;min-height:42px;padding:8px 12px}
     button:disabled{opacity:.45;cursor:default}
@@ -29,8 +39,8 @@ export function makePanel() {
     .row details{flex:1;min-width:0;padding:0 10px 0 0}
     summary{font-weight:600;font-size:14px;padding:11px 0;overflow-wrap:anywhere}
     summary span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:400;color:var(--muted);font-size:13px;margin-top:4px}
-    details[open] summary span{display:none}pre{font:14px/1.7 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
-    #settings{border-bottom:1px solid var(--line);margin-top:3px}#settings>summary{color:var(--accent)}
+    pre{font:14px/1.7 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px}
+    #settings{border-bottom:1px solid var(--line);margin-top:3px}#settings>summary{color:var(--accent)}#connection{float:right;font-weight:400}
     #settings label{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:14px;margin:8px 0}
     input:not([type=checkbox]){background:#fff;color:var(--ink);padding:10px;display:block;width:100%;font-size:16px;border:1px solid #bfd3d5;border-radius:10px}
     #status{font-size:13px;color:#864f38;overflow-wrap:anywhere}#status:not(:empty){margin-bottom:10px}
@@ -39,21 +49,28 @@ export function makePanel() {
     <dialog aria-labelledby="brand">
       <header><div><strong id="brand">🫘 红豆追剧</strong><small id="count"></small></div><button id="close" aria-label="关闭" autofocus>×</button></header>
       <main id="main">
-        <details id="settings"><summary>上传设置</summary>
+        <details id="settings"><summary>上传设置 <small id="connection"></small></summary>
           <label>服务器站点<input type="url" autocomplete="off" id="site" placeholder="https://read.example.org"></label>
           <label>上传密钥<input type="password" id="token" autocomplete="off" placeholder="仅用于发送剧情"></label>
-          <label><input type="checkbox" id="quick">在当前对话开启一键分享</label>
+          <label><input type="checkbox" id="quick">本对话开启一键分享（重启后保留）</label>
           <p>开启后，点 🫘 就上传本轮全部匹配楼层、最新回复及已勾选条目的新内容。新条目默认不选。在扩展设置里可以重新预览。</p>
-          <div class="actions"><button id="forget">清除连接</button><button id="apply">应用设置</button></div>
-          <p>连接信息只在本页内存里保存，刷新后清除。</p>
+          <div class="actions"><button id="forget">清除连接</button><button id="apply">保存设置</button></div>
+          <p>站点和上传密钥保存在当前浏览器，重启酒馆仍有效。请只在自己的设备上保存。</p>
         </details>
         <section id="empty"><h3>先生成一条新回复</h3>
           <p>请使用聊天补全模式。等正常回复完成，再点输入框旁的 🫘。刷新、切换对话或修改楼层后，需要重新生成一轮。</p>
           <p>生成时只在本机核对，不会自动上传。</p></section>
         <section id="content">
-          <h3>前情与总结 <span id="time"></span></h3><p id="ninfo"></p><div id="notes"></div>
-          <h3>本轮剧情</h3><p id="hinfo"></p><div id="history"></div>
-          <p>点开可查看全文。只分享勾选的正文与发言人，不附带预设、角色卡、图片或系统提示。正文里已有的状态栏等文字可能保留。</p>
+          <small id="time"></small>
+          <details class="section" id="worldGroup">
+            <summary>世界书与总结<small id="noteCount"></small></summary>
+            <p id="ninfo"></p><div id="notes"></div>
+          </details>
+          <details class="section" id="chatGroup">
+            <summary>聊天楼层<small id="chatCount"></small></summary>
+            <p id="hinfo"></p><div id="history"></div>
+          </details>
+          <p class="hint">折叠不影响勾选。只分享选中的内容，不含预设。点开单条可看全文。</p>
         </section>
       </main>
       <footer><div role="status" id="status"></div><div class="actions"><button id="save">存到本机</button><button id="share">分享给红豆</button></div></footer>
