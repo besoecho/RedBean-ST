@@ -54,7 +54,31 @@ function connectionLabel() {
     el('connection').textContent=connectionId?'已保存':token?'仅本页':'未设置';
     el('token').placeholder=token?'已配置 · 留空沿用':'仅用于发送剧情';
 }
+function mountWand() {
+    const menu=document.querySelector('#extensionsMenu');
+    if (!menu || menu.querySelector('#redbean-wand')) return;
+    const button=document.createElement('div');
+    button.id='redbean-wand';
+    button.className='list-group-item flex-container flexGap5 interactable';
+    button.setAttribute('role','button');
+    button.tabIndex=0;
+    const icon=document.createElement('i');
+    icon.className='fa-solid fa-clapperboard extensionsMenuExtensionButton';
+    icon.setAttribute('aria-hidden','true');
+    const label=document.createElement('span');
+    label.textContent='红豆追剧';
+    button.append(icon,label);
+    button.onclick=activate;
+    button.jellyfishActivate=activate;
+    button.onkeydown=ev=>{
+        if (ev.key!=='Enter' && ev.key!==' ') return;
+        ev.preventDefault();
+        if (!ev.repeat) button.click();
+    };
+    menu.append(button);
+}
 function mount() {
+    mountWand();
     (document.querySelector('#leftSendForm')||document.querySelector('#rightSendForm'))?.append(shortcut);
     const settings=document.querySelector('#extensions_settings');
     if (settings && !document.querySelector('#redbean-settings')) {
@@ -290,10 +314,14 @@ async function send() {
     }
 }
 el('share').onclick=()=>configure(true);
-shortcut.onclick=async ev=>{
-    if (!ev.isTrusted || sending || configuring) return;
+async function activate(ev) {
+    if (sending || configuring || dialog.open) return;
+    const trusted=ev instanceof Event && ev.isTrusted && ev.type==='click' && !!ev.currentTarget;
     await connectionReady;
-    if (quick && ready() && token && !omitted.size && shot.history.length>1) send();
+    if (sending || configuring || dialog.open) return;
+    // Older shortcut bars synthesize clicks. Only a real user click may quick-share.
+    if (trusted && quick && ready() && token && !omitted.size && shot.history.length>1) send();
     else openPanel();
-};
+}
+shortcut.onclick=activate;
 dialog.addEventListener('close',()=>{if (!dialog.open) panel.purge();});

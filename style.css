@@ -1,0 +1,4 @@
+/* Keep the composer shortcut available until the toolbar has a working copy. */
+body:has(#jf-bar .jf-shortcut[data-shortcut-id="redbean-wand"]:enabled) #redbean-open {
+    display: none !important;
+}
