@@ -24,6 +24,7 @@ export function makePanel() {
     .section>summary small{margin-left:auto;color:var(--accent);font-weight:500}
     .section[open]>summary{position:sticky;top:0;z-index:1}
     .section>p{margin:8px 3px}
+    .section>button{width:100%;font-size:14px;color:var(--accent)}
     .hint{margin-top:12px}
     .row details[open]>summary span{display:none}
     button,summary,label{cursor:pointer;touch-action:manipulation}
@@ -53,24 +54,27 @@ export function makePanel() {
           <label>服务器站点<input type="url" autocomplete="off" id="site" placeholder="https://read.example.org"></label>
           <label>上传密钥<input type="password" id="token" autocomplete="off" placeholder="仅用于发送剧情"></label>
           <label><input type="checkbox" id="quick">本对话开启一键分享（重启后保留）</label>
-          <p>开启后，点 🫘 就上传本轮全部匹配楼层、最新回复及已勾选条目的新内容。新条目默认不选。在扩展设置里可以重新预览。</p>
+          <p>开启后，点 🫘 就分享当前存档全部未隐藏的文字楼层及勾选的人设、世界书和总结。可从扩展设置重新预览。</p>
           <div class="actions"><button id="forget">清除连接</button><button id="apply">保存设置</button></div>
           <p>站点和上传密钥保存在当前浏览器，重启酒馆仍有效。请只在自己的设备上保存。</p>
         </details>
-        <section id="empty"><h3>先生成一条新回复</h3>
-          <p>请使用聊天补全模式。等正常回复完成，再点输入框旁的 🫘。刷新、切换对话或修改楼层后，需要重新生成一轮。</p>
-          <p>生成时只在本机核对，不会自动上传。</p></section>
+        <section id="empty"><p>打开聊天存档后，点 🫘 就能分享，无需生成新回复。若正在生成，等结束后再打开即可。</p></section>
         <section id="content">
           <small id="time"></small>
+          <details class="section" id="profileGroup">
+            <summary>角色与用户人设<small id="profileCount"></small></summary>
+            <p id="pinfo"></p><div id="profiles"></div><button id="profilesMore" hidden></button>
+          </details>
           <details class="section" id="worldGroup">
             <summary>世界书与总结<small id="noteCount"></small></summary>
-            <p id="ninfo"></p><div id="notes"></div>
+            <p id="ninfo"></p><div id="notes"></div><button id="notesMore" hidden></button>
           </details>
           <details class="section" id="chatGroup">
             <summary>聊天楼层<small id="chatCount"></small></summary>
-            <p id="hinfo"></p><div id="history"></div>
+            <p id="hinfo"></p><div class="actions"><button id="all">全选楼层</button><button id="none">全部取消</button></div>
+            <div id="history"></div><button id="historyMore" hidden></button>
           </details>
-          <p class="hint">折叠不影响勾选。只分享选中的内容，不含预设。点开单条可看全文。</p>
+          <p class="hint">分批显示不影响勾选。点开单条可看全文。分享不含预设。</p>
         </section>
       </main>
       <footer><div role="status" id="status"></div><div class="actions"><button id="save">存到本机</button><button id="share">分享给红豆</button></div></footer>
@@ -79,7 +83,8 @@ export function makePanel() {
     const dialog=root.querySelector('dialog');
     el('close').onclick=()=>dialog.close();
     function purge() {
-        for (const id of ['notes','history','status','time']) el(id).replaceChildren();
+        for (const id of ['notes','history','profiles','status','time']) el(id).replaceChildren();
+        for (const key of ['notesMore','historyMore','profilesMore']) el(key).hidden=true;
         el('token').value='';
     }
     function row(group,title,text,on,change) {

@@ -5,7 +5,6 @@
   "optional": [],
   "js": "index.js",
   "css": "style.css",
-  "generate_interceptor": "redbeanReadTurnV1",
   "author": "RedBean",
-  "version": "0.2.1"
+  "version": "0.3.0"
 }

@@ -1,11 +1,15 @@
-import {chatKey, activated, candidates, match, finish, valid, packet, endpoint} from './core.js';
-import {makePanel} from './panel.js?v=0.2.0';
+import {chatKey,endpoint} from './core.js';
+import {archive,archivePacket,sameSelection,checkUpload} from './archive.js?v=0.3.0';
+import {isGenerating} from '/script.js';
+import {world_info,selected_world_info} from '/scripts/world-info.js';
+import {user_avatar} from '/scripts/personas.js';
+import {makePanel} from './panel.js?v=0.3.0';
 import {getCurrentUserHandle} from '/scripts/user.js';
 import {chatScope,preferences,checkConnection,loadConnection,saveConnection,removeConnection} from './preferences.js';
 
 const ctx=()=>globalThis.SillyTavern.getContext();
 const {eventSource:bus,eventTypes:E}=ctx();
-let pending=null, shot=null, allowed=new Set(), omitted=new Set(), quick=false;
+let epoch=0, reading=false, shot=null, allowed=new Set(), omitted=new Set(), quick=false;
 const account=getCurrentUserHandle();
 let savedSite='', token='', connectionId='', sending=false, configuring=false;
 let scope='', quickId='', loadWarning='';
@@ -24,7 +28,7 @@ shortcut.type='button';
 shortcut.textContent='🫘';
 shortcut.style.cssText='display:inline-flex;align-items:center;justify-content:center;align-self:center;padding:0;width:var(--bottomFormBlockSize,36px);height:var(--bottomFormBlockSize,36px);border:none;background:transparent;cursor:pointer;font-size:21px;line-height:1;touch-action:manipulation;';
 const foldKey='redbean.folds.v1:'+account;
-for (const id of ['worldGroup','chatGroup']) {
+for (const id of ['profileGroup','worldGroup','chatGroup']) {
     const group=el(id);
     try { group.open=localStorage.getItem(foldKey+':'+id)==='open'; } catch {}
     group.ontoggle=()=>{
@@ -38,13 +42,13 @@ function restoreChoices() {
     scope=next; allowed=new Set(); quickId=''; quick=false;
     try {
         const prefs=preferences(account,scope).read();
-        allowed=prefs.ids; quickId=prefs.quick;
+        allowed=prefs.ids; quickId=prefs.quick.startsWith('archive:')?prefs.quick.slice(8):'';
     } catch { notify('无法读取本对话的勾选，请重新选择。','warning'); }
     quick=!!connectionId && quickId===connectionId;
 }
 function rememberChoices() {
     quickId=quick?connectionId:'';
-    try { preferences(account,scope).write(allowed,quickId); return true; }
+    try { preferences(account,scope).write(allowed,quickId?'archive:'+quickId:''); return true; }
     catch {
         notify('未能保存本对话偏好，请检查浏览器存储空间。','warning');
         return false;
@@ -86,104 +90,118 @@ function mount() {
         b.id='redbean-settings'; b.type='button'; b.className='menu_button';
         b.style.cssText='width:100%;min-height:40px;';
         b.textContent='🫘 红豆追剧 · 预览与设置';
-        b.onclick=async()=>{ await connectionReady; if (!configuring) openPanel(true); };
+        b.onclick=()=>readCurrent(true);
         settings.prepend(b);
     }
 }
 function badge() {
     shortcut.title=quick?'一键分享给红豆':'分享给红豆 · 预览';
     shortcut.setAttribute('aria-label',shortcut.title);
-    shortcut.style.opacity=shot?'1':'0.65';
-    shortcut.style.boxShadow=shot?'inset 0 -2px '+(quick?'#c76a6b':'#78b7ad'):'none';
+    shortcut.style.opacity=reading?'0.55':'1';
+    shortcut.style.boxShadow=quick?'inset 0 -2px #c76a6b':'none';
 }
 function clear(reset=false) {
-    shot=null; omitted.clear();
-    if (reset) { pending=null; allowed.clear(); quick=false; scope=quickId=''; }
+    epoch++; shot=null; omitted.clear();
+    if (reset) { allowed.clear(); quick=false; scope=quickId=''; }
     if (dialog.open) dialog.close();
     panel.purge(); badge();
 }
-function listen(name,fn) {
-    if (!E[name]) return;
-    (bus.makeLast||bus.on).call(bus,E[name],(...args)=>{
-        try { fn(...args); } catch { clear(true); console.warn('[红豆追剧] 本轮无法核对，已停止采集。'); }
-    });
-}
-listen('APP_READY',mount);
+if (E.APP_READY) bus.on(E.APP_READY,mount);
 mount(); badge();
-listen('CHAT_CHANGED',()=>clear(true));
-listen('GENERATION_STARTED',(type,options,dry)=>{
-    if (dry || type==='quiet' || type==='impersonate') return;
-    clear(); pending=null;
-    const key=chatKey(ctx());
-    if (key) pending={key,type,entries:[],rows:null,matched:null};
-});
-const current=()=>pending && pending.key===chatKey(ctx());
-globalThis.redbeanReadTurnV1=(chat,_size,_abort,type)=>{
-    if (!current() || pending.type!==type) return;
-    pending.rows=candidates(ctx().chat,type,chat);
-};
-listen('WORLD_INFO_ACTIVATED',entries=>{
-    if (current() && !pending.matched) pending.entries=activated(entries);
-});
-function capture(messages) {
-    if (!current() || !Array.isArray(messages)) return;
-    const c=ctx();
-    pending.rows??=candidates(c.chat,pending.type);
-    pending.matched=match(c,pending.rows,pending.entries,messages);
+if (E.CHAT_CHANGED) bus.on(E.CHAT_CHANGED,()=>clear(true));
+for (const event of ['MESSAGE_SENT','MESSAGE_SWIPED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_DELETED',
+    'MESSAGE_SWIPE_DELETED','MESSAGE_RECEIVED','PERSONA_CHANGED','GENERATION_STARTED']) {
+    if (E[event]) bus.on(E[event],()=>{ if (shot || reading) clear(); });
 }
-listen('GENERATE_AFTER_DATA',(data,dry)=>{ if (!dry) capture(data?.prompt); });
-listen('CHAT_COMPLETION_SETTINGS_READY',data=>{
-    if (!current() || (data?.type && ['quiet','impersonate'].includes(data.type))) return;
-    if (Array.isArray(data?.messages)) capture(data.messages);
-});
-listen('MESSAGE_RECEIVED',(id,type)=>{
-    if (['quiet','impersonate','first_message'].includes(type) || !current()) return;
-    const next=finish(ctx(),pending,Number(id));
-    if (!next) return;
-    pending=null; clear(); shot=next; restoreChoices(); badge();
-});
-listen('GENERATION_STOPPED',()=>{pending=null;clear();});
-for (const event of ['MESSAGE_SENT','MESSAGE_SWIPED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_DELETED','MESSAGE_SWIPE_DELETED']) {
-    listen(event,()=>{ if (shot) clear(); });
-}
+const currentArchive=()=>archive(ctx(),{globals:selected_world_info,lore:world_info?.charLore,avatar:user_avatar});
 function ready() {
-    return valid(ctx(),shot) && !ctx().isGenerating?.();
+    return !!shot && shot.key===chatKey(ctx()) && scope===chatScope(ctx()) && !isGenerating();
 }
-function body() { return packet(shot,allowed,omitted); }
+async function readCurrent(settings=false,trusted=false) {
+    if (reading || sending || configuring || dialog.open) return;
+    clear(); reading=true; badge();
+    const ticket=epoch, key=chatKey(ctx());
+    try {
+        await connectionReady;
+        if (ticket!==epoch || key!==chatKey(ctx())) return;
+        restoreChoices();
+        const next=!isGenerating() && key ? await currentArchive() : null;
+        if (ticket!==epoch || key!==chatKey(ctx()) || scope!==chatScope(ctx())) return;
+        shot=next;
+        if (trusted && !settings && quick && ready() && token && shot.history.length && !shot.failed) {
+            if (Array.from(allowed).every(id=>shot.notes.some(n=>n.id===id))) {
+                await send(); return;
+            }
+        }
+        openPanel(settings);
+    } catch {
+        notify('读取当前存档失败，请重新打开聊天后再试。','warning');
+    } finally { reading=false; badge(); }
+}
+async function verify() {
+    if (!ready()) return false;
+    const snapshot=shot;
+    let latest;
+    try { latest=await currentArchive(); } catch {}
+    if (snapshot===shot && ready() && sameSelection(snapshot,latest,allowed)) return true;
+    if (snapshot===shot) clear();
+    notify('聊天或勾选的资料有变动，已停止操作。请重新点 🫘 核对。','warning');
+    return false;
+}
+function body() { return archivePacket(shot,allowed,omitted); }
 function update() {
     if (!shot) return;
-    const data=body();
-    el('count').textContent=data.messages.length+' 条剧情  ·  '+data.notes.length+' 条前情';
-    el('noteCount').textContent='已选 '+data.notes.length+' / '+shot.notes.length;
-    el('chatCount').textContent='已选 '+data.messages.length+' / '+shot.history.length;
-    el('share').disabled=el('save').disabled=sending || configuring || !data.messages.length;
-    el('quick').disabled=omitted.size>0 || !data.messages.length;
-    if (el('quick').disabled) {
+    const total=shot.history.length-omitted.size;
+    const people=shot.notes.slice(0,shot.people).filter(n=>allowed.has(n.id)).length;
+    const notes=shot.notes.slice(shot.people).filter(n=>allowed.has(n.id)).length;
+    el('count').textContent=total+' 条剧情 · '+notes+' 条前情 · '+people+' 份人设';
+    el('profileCount').textContent='已选 '+people+' / '+shot.people;
+    el('noteCount').textContent='已选 '+notes+' / '+(shot.notes.length-shot.people);
+    el('chatCount').textContent='已选 '+total+' / '+shot.history.length;
+    el('share').disabled=el('save').disabled=sending || configuring || !total || !ready();
+    el('quick').disabled=configuring || !!omitted.size || !total || !!shot.failed;
+    if (omitted.size || !total) {
         if (quick) { quick=false; rememberChoices(); }
         el('quick').checked=false; badge();
     }
 }
-function renderGroup(id) {
-    if (id==='worldGroup' && !el('notes').childElementCount) {
-        for (const n of shot.notes) {
-            panel.row('notes',n.label,n.text,allowed.has(n.id),on=>{
+function renderGroup(id,more=false) {
+    const group={profileGroup:'profiles',worldGroup:'notes',chatGroup:'history'}[id];
+    const start=el(group).childElementCount;
+    if (start && !more) return;
+    const rows=group==='history'?shot.history:group==='profiles'?shot.notes.slice(0,shot.people):shot.notes.slice(shot.people);
+    const end=Math.min(rows.length,start+50);
+    for (let i=start;i<end;i++) {
+        if (group==='history') {
+            const m=rows[rows.length-i-1];
+            panel.row(group,(i===0?'最新 · ':'')+(m.name||m.role)+'  #'+m.index,m.text,!omitted.has(m.index),on=>{
+                if (on) omitted.delete(m.index); else omitted.add(m.index);
+                update();
+            });
+        } else {
+            const n=rows[i];
+            panel.row(group,n.label,n.text,allowed.has(n.id),on=>{
                 if (on) allowed.add(n.id); else allowed.delete(n.id);
                 quick=false; el('quick').checked=false; rememberChoices(); badge(); update();
             });
         }
     }
-    if (id==='chatGroup' && !el('history').childElementCount) {
-        for (const m of [...shot.history].reverse()) {
-            panel.row('history',(m===shot.history.at(-1)?'最新回复 · ':'')+(m.name||m.role)+'  #'+m.index,m.text,!omitted.has(m.index),on=>{
-                if (on) omitted.delete(m.index); else omitted.add(m.index);
-                update();
-            });
-        }
-    }
+    const button=el(group+'More');
+    button.hidden=end>=rows.length;
+    button.textContent='再看 '+Math.min(50,rows.length-end)+' 条 · 剩余 '+(rows.length-end);
+    button.onclick=()=>{ if (ready()) renderGroup(id,true); };
 }
+function selectHistory(all) {
+    if (!ready()) return;
+    omitted=all?new Set():new Set(shot.history.map(m=>m.index));
+    el('history').replaceChildren();
+    renderGroup('chatGroup'); update();
+}
+el('all').onclick=()=>selectHistory(true);
+el('none').onclick=()=>selectHistory(false);
 function openPanel(settings=false) {
     if (dialog.open) return;
-    if (!valid(ctx(),shot)) clear();
+
     const ok=ready();
     panel.purge();
     el('site').value=savedSite;
@@ -193,15 +211,16 @@ function openPanel(settings=false) {
     el('quick').checked=quick;
     el('settings').open=settings;
     el('share').disabled=el('save').disabled=el('quick').disabled=true;
-    el('count').textContent=ctx().isGenerating?.()?'等这一轮写完再来':'还没有可核对的剧情';
+    el('count').textContent=isGenerating()?'正在生成，请等本次结束':'请先打开一份聊天存档';
     el('empty').hidden=ok;
     el('content').hidden=!ok;
     if (ok) {
-        el('time').textContent=new Date(shot.time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+' · 已收到回复';
-        for (const id of ['worldGroup','chatGroup']) if (el(id).open) renderGroup(id);
-        el('ninfo').textContent=(shot.notes.length?'自动记住本对话的勾选。只分享本轮匹配到的条目。':'没有核对到世界书或内置总结。')+
-            (shot.unmatched?' 另有 '+shot.unmatched+' 条无法核对，已跳过。':'');
-        el('hinfo').textContent=shot.history.length===1?'仅核对到最新回复，未匹配到之前的楼层。':'最新回复在前，分享时按故事发生顺序排列。';
+        el('time').textContent=new Date(shot.time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+' · 当前存档';
+        for (const id of ['profileGroup','worldGroup','chatGroup']) if (el(id).open) renderGroup(id);
+        el('ninfo').textContent=shot.notes.length>shot.people?'仅分享勾选项，按本存档记住选择。':'未找到已启用的世界书条目或内置总结。';
+        el('pinfo').textContent=shot.people?'C 为角色描述和性格，U 为当前用户人设。只发勾选项。':'当前没有可选的角色或用户人设。';
+        el('hinfo').textContent=shot.history.length?'全存档未隐藏的文字楼层默认全选。最新在前，分享时按时间正序。':'当前存档没有可分享的文字楼层。';
+        if (shot.failed) message(shot.failed+' 本世界书读取失败，未包含在分享中。');
         update();
     }
     dialog.showModal(); el('main').scrollTop=0;
@@ -212,12 +231,12 @@ function busy(on) {
     for (const id of ['apply','forget','site','token']) el(id).disabled=on;
     el('content').inert=on;
     if (dialog.open) update();
-    el('quick').disabled=on || !ready() || !!omitted.size;
+    if (!ready()) el('quick').disabled=true;
 }
 async function configure(share) {
-    if (configuring || sending) return;
+    if (configuring || sending || (share && !ready())) return;
     const snapshot=shot;
-    const requestedQuick=el('quick').checked;
+    const requestedQuick=el('quick').checked && !el('quick').disabled;
     const input=el('site').value.trim();
     const value=el('token').value.trim() || (input===savedSite?token:'');
     let site;
@@ -229,6 +248,7 @@ async function configure(share) {
     }
     busy(true);
     try {
+        if (share && !(await verify())) return;
         if (!connectionId || site!==savedSite || token!==value) {
             try {
                 connectionId=await saveConnection(account,site,value);
@@ -254,7 +274,7 @@ async function configure(share) {
         message(!connectionId?loadWarning:ok?'设置已保存，重启酒馆后仍有效。':'连接已保存，本对话偏好未保存。');
         el('settings').open=false;
     } finally { busy(false); }
-    if (share && snapshot===shot && dialog.open) send();
+    if (share && snapshot===shot && dialog.open) await send();
 }
 async function forget() {
     if (configuring || sending) return;
@@ -276,8 +296,10 @@ el('site').oninput=()=>{
     el('token').placeholder=token && !changed?'已配置 · 留空沿用':'请填写上传密钥';
 };
 for (const key of ['site','token','quick']) el(key).addEventListener('input',()=>{ quick=false; badge(); });
-el('save').onclick=()=>{
-    if (!ready() || !body().messages.length) return;
+el('save').onclick=async()=>{
+    if (!ready() || sending || configuring || !body().messages.length) return;
+    busy(true);
+    try { if (!(await verify())) return; } finally { busy(false); }
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([JSON.stringify(body(),null,2)],{type:'application/json'}));
     a.download='redbean-'+Date.now()+'.json'; a.click();
@@ -288,7 +310,10 @@ async function send() {
     if (!ready() || sending || !body().messages.length) return;
     const snapshot=shot;
     const url=endpoint(savedSite);
-    const data=JSON.stringify(body());
+    const selection=body();
+    const data=JSON.stringify(selection);
+    const problem=checkUpload(selection,new TextEncoder().encode(data).length);
+    if (problem) { openPanel(); message(problem); return; }
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     sending=true;
@@ -300,7 +325,7 @@ async function send() {
         const receipt=await res.json();
         if (receipt?.ok!==true) throw Error('receipt');
         if (shot===snapshot && dialog.open) dialog.close();
-        notify('服务器已收到这一轮剧情。','success');
+        notify('服务器已收到所选剧情。','success');
     } catch (e) {
         const info=/^HTTP \d+$/.test(e.message)?e.message:'未取得有效回执，请检查网址、网络和跨域设置';
         if (shot===snapshot && ready()) {
@@ -315,13 +340,8 @@ async function send() {
 }
 el('share').onclick=()=>configure(true);
 async function activate(ev) {
-    if (sending || configuring || dialog.open) return;
     const trusted=ev instanceof Event && ev.isTrusted && ev.type==='click' && !!ev.currentTarget;
-    await connectionReady;
-    if (sending || configuring || dialog.open) return;
-    // Older shortcut bars synthesize clicks. Only a real user click may quick-share.
-    if (trusted && quick && ready() && token && !omitted.size && shot.history.length>1) send();
-    else openPanel();
+    await readCurrent(false,trusted);
 }
 shortcut.onclick=activate;
 dialog.addEventListener('close',()=>{if (!dialog.open) panel.purge();});
